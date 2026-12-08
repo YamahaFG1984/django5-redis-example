@@ -23,7 +23,8 @@
     { key: '09', n: '09', t: '个性化推荐',          d: '兴趣画像、标签倒排、加权并集', href: 'features/09-recommend.html', tag: 'step-09-recommend', types: ['zset', 'set'], part: '第四部分 · 发现与防护' },
     { key: '10', n: '10', t: '接口限流',            d: '固定窗口、滑动窗口与 Lua 原子性', href: 'features/10-rate-limit.html', tag: 'step-10-rate-limit', types: ['string', 'zset', 'lua'] },
     { key: '11', n: '11', t: '热搜、历史与联想',     d: 'ZINCRBY、LTRIM、ZRANGEBYLEX', href: 'features/11-search.html', tag: 'step-11-search', types: ['zset', 'list'] },
-    { key: '12', n: '12', t: '评论通知',            d: 'Stream 消费组、ACK 与崩溃恢复', href: 'features/12-notifications.html', tag: 'step-12-notifications', types: ['stream', 'list', 'string'], part: '第五部分 · 异步任务' }
+    { key: '12', n: '12', t: '评论通知',            d: 'Stream 消费组、ACK 与崩溃恢复', href: 'features/12-notifications.html', tag: 'step-12-notifications', types: ['stream', 'list', 'string'], part: '第五部分 · 异步任务' },
+    { key: 'review', n: 'R', t: '项目评审与问题清单', d: '15 项代码与文档评审记录、问题代码与修复方案', href: 'review.html', tag: 'code-review', part: '附录 · 代码评审', badge: '代码评审' }
   ];
   const TYPE_NAMES = { string: 'STRING', hash: 'HASH', list: 'LIST', set: 'SET', zset: 'ZSET', bitmap: 'BITMAP', hll: 'HLL', stream: 'STREAM', lua: 'LUA' };
 
@@ -238,9 +239,9 @@
   const grid = document.getElementById('toc-grid');
   if (grid) {
     grid.className = 'toc-grid';
-    grid.innerHTML = CHAPTERS.map(({ n, t, d, href, tag, types = [] }) =>
+    grid.innerHTML = CHAPTERS.map(({ n, t, d, href, tag, types = [], badge }) =>
       `<a class="toc-card" href="${url(href)}">` +
-      `<div class="n">${/^\d+$/.test(n) ? `STEP ${n}` : '设计文档'}</div>` +
+      `<div class="n">${/^\d+$/.test(n) ? `STEP ${n}` : (badge || '设计文档')}</div>` +
       `<div class="t">${t}</div>` +
       `<div class="d">${d}</div>` +
       `<div class="tg">${tag}</div>` +
