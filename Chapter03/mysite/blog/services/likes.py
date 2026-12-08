@@ -65,7 +65,7 @@ def attach_like_info(posts, user=None):
 def liked_posts(user_id, count=20):
     """用户最近点赞的文章，按点赞时间倒序。"""
     ids = [int(i) for i in get_redis().zrevrange(K.user_likes(user_id), 0, count - 1)]
-    posts = Post.published.in_bulk(ids)
+    posts = Post.published.select_related('author').in_bulk(ids)
     return [posts[i] for i in ids if i in posts]
 
 

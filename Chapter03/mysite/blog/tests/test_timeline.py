@@ -113,5 +113,7 @@ class TimelineViewTests(RedisTestCase):
         self.assertContains(self.client.get('/blog/timeline/'), 'Alice writes')
 
     def test_timeline_page_with_bad_cursor(self):
-        response = self.client.get('/blog/timeline/?before=abc')
-        self.assertEqual(response.status_code, 200)
+        for bad in ('abc', 'nan', 'inf', '-inf'):
+            with self.subTest(before=bad):
+                response = self.client.get('/blog/timeline/', {'before': bad})
+                self.assertEqual(response.status_code, 200)

@@ -129,7 +129,7 @@ def user_likes(user_id):
   <path class="ln" d="M89 82 L342.32 82" marker-end="url(#ar)"/>
   <path class="ln" d="M353.32 108 h22 v38 h-16" marker-end="url(#ar)"/>
   <text class="lbl" x="382.32" y="126">@login_required 检查登录</text>
-  <text class="lbl" x="382.32" y="142">@require_POST 只接受 POST</text>
+  <text class="lbl" x="382.32" y="142">仅 POST 时执行点赞/取消</text>
   <text class="lbl mono" x="512.16" y="168" text-anchor="middle">MULTI</text>
   <text class="lbl mono" x="512.16" y="184" text-anchor="middle">SADD blog:post:1:likers 3</text>
   <text class="lbl mono" x="512.16" y="200" text-anchor="middle">ZADD blog:user:3:likes NX 1793340000 1</text>
@@ -246,21 +246,21 @@ def user_likes(user_id):
 <div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/likes.py"><pre data-include="Chapter03/mysite/blog/services/likes.py::liked_posts">def liked_posts(user_id, count=20):
     """用户最近点赞的文章，按点赞时间倒序。"""
     ids = [int(i) for i in get_redis().zrevrange(K.user_likes(user_id), 0, count - 1)]
-    posts = Post.published.in_bulk(ids)
+    posts = Post.published.select_related('author').in_bulk(ids)
     return [posts[i] for i in ids if i in posts]</pre></div>
 <h3 id="code-view">视图</h3>
 <div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py"><pre data-include="Chapter03/mysite/blog/views.py::post_like">@login_required
-@require_POST
 def post_like(request, post_id):
     post = get_object_or_404(
         Post,
         id=post_id,
         status=Post.Status.PUBLISHED
     )
-    if request.POST.get('action') == 'unlike':
-        likes.unlike(request.user.id, post.id)
-    else:
-        likes.like(request.user.id, post.id)
+    if request.method == 'POST':
+        if request.POST.get('action') == 'unlike':
+            likes.unlike(request.user.id, post.id)
+        else:
+            likes.like(request.user.id, post.id)
     return redirect(post)</pre></div>
 
 <h2 id="lab">动手实验</h2>

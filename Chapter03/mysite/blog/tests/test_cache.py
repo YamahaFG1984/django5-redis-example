@@ -119,6 +119,15 @@ class PostDetailCacheTests(RedisTestCase):
         self.post.save()
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_cached_post_includes_author_without_extra_query(self):
+        p = self.post.publish
+        cache_service.get_published_post(p.year, p.month, p.day, self.post.slug)
+        with self.assertNumQueries(0):
+            cached = cache_service.get_published_post(
+                p.year, p.month, p.day, self.post.slug
+            )
+            self.assertEqual(cached.author.username, self.post.author.username)
+
 
 class SidebarCacheTests(RedisTestCase):
     def test_sidebar_namespace_bumped_on_comment(self):

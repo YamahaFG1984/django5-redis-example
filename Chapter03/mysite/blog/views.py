@@ -1,4 +1,5 @@
 import calendar
+import math
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -34,7 +35,7 @@ from .visitors import get_visitor_id
 
 
 def post_list(request, tag_slug=None):
-    post_list = Post.published.all()
+    post_list = Post.published.select_related('author').prefetch_related('tags')
     tag = None
     if tag_slug:
         tag = get_object_or_404(Tag, slug=tag_slug)
@@ -265,17 +266,17 @@ def post_ranking(request):
 
 
 @login_required
-@require_POST
 def post_like(request, post_id):
     post = get_object_or_404(
         Post,
         id=post_id,
         status=Post.Status.PUBLISHED
     )
-    if request.POST.get('action') == 'unlike':
-        likes.unlike(request.user.id, post.id)
-    else:
-        likes.like(request.user.id, post.id)
+    if request.method == 'POST':
+        if request.POST.get('action') == 'unlike':
+            likes.unlike(request.user.id, post.id)
+        else:
+            likes.like(request.user.id, post.id)
     return redirect(post)
 
 
@@ -354,6 +355,8 @@ def my_timeline(request):
     try:
         before = float(before) if before else None
     except ValueError:
+        before = None
+    if before is not None and not math.isfinite(before):
         before = None
     posts, next_before = timeline.get_timeline(request.user.id, before)
     return render(

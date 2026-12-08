@@ -435,7 +435,7 @@ return 0</pre></div>
 
     return get_or_load(
         K.cache_post_detail(year, month, day, slug),
-        lambda: Post.published.filter(
+        lambda: Post.published.select_related('author').filter(
             slug=slug,
             publish__year=year,
             publish__month=month,

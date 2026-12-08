@@ -61,6 +61,18 @@ class LikeViewTests(RedisTestCase):
             response, f'/accounts/login/?next={self.url}', fetch_redirect_response=False
         )
 
+    def test_anonymous_detail_links_like_to_login(self):
+        detail_url = self.post.get_absolute_url()
+        response = self.client.get(detail_url)
+        self.assertContains(response, f'/accounts/login/?next={detail_url}')
+        self.assertNotContains(response, f'action="{self.url}"')
+
+    def test_get_like_redirects_without_mutating(self):
+        self.client.force_login(self.user)
+        response = self.client.get(self.url)
+        self.assertRedirects(response, self.post.get_absolute_url())
+        self.assertEqual(likes.like_count(self.post.id), 0)
+
     def test_like_and_unlike(self):
         self.client.force_login(self.user)
         response = self.client.post(self.url, {'action': 'like'})

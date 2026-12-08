@@ -126,7 +126,7 @@ def get_timeline(user_id, before=None, count=10):
         K.timeline(user_id), max_score, '-inf', start=0, num=count, withscores=True
     )
     ids = [int(member) for member, _ in pairs]
-    posts = Post.published.in_bulk(ids)
+    posts = Post.published.select_related('author').in_bulk(ids)
     next_before = pairs[-1][1] if len(pairs) == count else None
     return [posts[i] for i in ids if i in posts], next_before
 

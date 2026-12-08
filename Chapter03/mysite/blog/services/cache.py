@@ -101,7 +101,7 @@ def get_published_post(year, month, day, slug):
 
     return get_or_load(
         K.cache_post_detail(year, month, day, slug),
-        lambda: Post.published.filter(
+        lambda: Post.published.select_related('author').filter(
             slug=slug,
             publish__year=year,
             publish__month=month,

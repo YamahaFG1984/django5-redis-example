@@ -19,6 +19,10 @@
     display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 5px;
     background: var(--gold-bg); color: var(--gold); font-weight: 600; white-space: nowrap;
   }
+  .st-done {
+    display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 5px;
+    background: var(--green-bg); color: var(--green); font-weight: 600; white-space: nowrap;
+  }
   .issue-meta {
     display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
     margin: 4px 0 12px; font-size: 13px; color: var(--fg-soft);
@@ -73,35 +77,35 @@
       <td><span class="sev p0">P0</span></td>
       <td>点赞（06）</td>
       <td>未登录用户点击点赞，登录后跳回 POST 接口触发 405 Method Not Allowed</td>
-      <td><span class="st-todo">待修复</span></td>
+      <td><span class="st-done">已修复</span></td>
     </tr>
     <tr>
       <td><a href="#r-02"><code>R-02</code></a></td>
       <td><span class="sev p1">P1</span></td>
       <td>缓存（05）等</td>
       <td>文章详情缓存未预加载 <code>author</code>，命中缓存每次仍查库；列表/时间线/点赞存在 N+1 查询</td>
-      <td><span class="st-todo">待修复</span></td>
+      <td><span class="st-done">已修复</span></td>
     </tr>
     <tr>
       <td><a href="#r-03"><code>R-03</code></a></td>
       <td><span class="sev p1">P1</span></td>
       <td>搜索联想（11）</td>
       <td>前端 <code>fetch</code> 无取消/防抖且先清空后追加，快速输入时结果重复或错乱</td>
-      <td><span class="st-todo">待修复</span></td>
+      <td><span class="st-done">已修复</span></td>
     </tr>
     <tr>
       <td><a href="#r-04"><code>R-04</code></a></td>
       <td><span class="sev p1">P1</span></td>
       <td>时间线（08）</td>
       <td>游标参数 <code>?before=nan</code> / <code>inf</code> 未拦截，导致 Redis 报错触发 500</td>
-      <td><span class="st-todo">待修复</span></td>
+      <td><span class="st-done">已修复</span></td>
     </tr>
     <tr>
       <td><a href="#r-05"><code>R-05</code></a></td>
       <td><span class="sev p1">P1</span></td>
       <td>配置 / 限流（10）</td>
       <td>默认邮件后端指向占位 Gmail SMTP，本地测试分享邮件限流会报错</td>
-      <td><span class="st-todo">待修复</span></td>
+      <td><span class="st-done">已修复</span></td>
     </tr>
     <tr>
       <td><a href="#r-06"><code>R-06</code></a></td>
