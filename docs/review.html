@@ -1,0 +1,1202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>项目评审与问题清单 — Django × Redis 实战</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .sev {
+    display: inline-block; vertical-align: middle;
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    padding: 1px 7px; border-radius: 5px; line-height: 1.6;
+  }
+  .sev.p0 { color: var(--red); background: var(--red-bg); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); }
+  .sev.p1 { color: var(--accent-2); background: var(--accent-bg); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+  .sev.p2 { color: var(--blue); background: var(--blue-bg); border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent); }
+  .sev.p3 { color: var(--fg-soft); background: var(--panel-2); border: 1px solid var(--line-2); }
+  .st-todo {
+    display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 5px;
+    background: var(--gold-bg); color: var(--gold); font-weight: 600; white-space: nowrap;
+  }
+  .issue-meta {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    margin: 4px 0 12px; font-size: 13px; color: var(--fg-soft);
+  }
+  .issue-meta code { font-size: 12px; }
+  .issue-sep { border-top: 1px dashed var(--line-2); margin: 36px 0 8px; }
+</style>
+</head>
+<body data-page="review">
+<div id="app">
+<aside id="sidebar"></aside>
+<main>
+
+<span class="chapter-eyebrow">Code Review · 问题清单</span>
+<h1>项目评审与问题清单</h1>
+<p class="lede">基于当前主分支（<code>step-12-notifications</code> 之后）的全部源码、测试、配置与文档的系统评审。每一项均列出<strong>当前问题代码 → 问题点剖析 → 建议代码 → 修复点说明</strong>。</p>
+<div class="meta">
+  <span class="pill">评审日期：2026-12-08</span>
+  <span class="pill">共 15 项</span>
+  <span class="sev p0">P0 × 1</span>
+  <span class="sev p1">P1 × 4</span>
+  <span class="sev p2">P2 × 7</span>
+  <span class="sev p3">P3 × 3</span>
+</div>
+
+<div class="goals">
+  <h4>整体评价</h4>
+  <ul>
+    <li><strong>教学设计出色</strong>：按 <code>step-00</code> ~ <code>step-12</code> 渐进提交并打 Tag，覆盖 Redis 全部核心数据结构与 Lua 脚本，配合离线文档与 <code>sync_code.py</code> 自动同步代码，质量很高。</li>
+    <li><strong>分层与测试扎实</strong>：<code>views → services → redis_keys / redis_client</code> 分层清晰；测试直连真实 Redis（隔离至 <code>db14/15</code>），覆盖并发击穿、窗口边界、崩溃接管、中文联想等关键场景。</li>
+    <li><strong>主要改进方向</strong>：修复 5 项影响功能正确性或演示体验的 P0/P1 缺陷，并补齐常驻 worker 稳定性、索引重建清理与大集合操作规范等工程细节。</li>
+  </ul>
+</div>
+
+<div id="chapter-toc"></div>
+
+<h2 id="summary">问题总览清单</h2>
+<div class="tw">
+<table>
+  <thead>
+    <tr>
+      <th>编号</th>
+      <th>级别</th>
+      <th>模块 / 章节</th>
+      <th>问题简述</th>
+      <th>状态</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><a href="#r-01"><code>R-01</code></a></td>
+      <td><span class="sev p0">P0</span></td>
+      <td>点赞（06）</td>
+      <td>未登录用户点击点赞，登录后跳回 POST 接口触发 405 Method Not Allowed</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-02"><code>R-02</code></a></td>
+      <td><span class="sev p1">P1</span></td>
+      <td>缓存（05）等</td>
+      <td>文章详情缓存未预加载 <code>author</code>，命中缓存每次仍查库；列表/时间线/点赞存在 N+1 查询</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-03"><code>R-03</code></a></td>
+      <td><span class="sev p1">P1</span></td>
+      <td>搜索联想（11）</td>
+      <td>前端 <code>fetch</code> 无取消/防抖且先清空后追加，快速输入时结果重复或错乱</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-04"><code>R-04</code></a></td>
+      <td><span class="sev p1">P1</span></td>
+      <td>时间线（08）</td>
+      <td>游标参数 <code>?before=nan</code> / <code>inf</code> 未拦截，导致 Redis 报错触发 500</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-05"><code>R-05</code></a></td>
+      <td><span class="sev p1">P1</span></td>
+      <td>配置 / 限流（10）</td>
+      <td>默认邮件后端指向占位 Gmail SMTP，本地测试分享邮件限流会报错</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-06"><code>R-06</code></a></td>
+      <td><span class="sev p2">P2</span></td>
+      <td>推荐（09）</td>
+      <td><code>recommend.record_read</code> 未与防刷联动，刷新页面无限加权并击穿推荐缓存</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-07"><code>R-07</code></a></td>
+      <td><span class="sev p2">P2</span></td>
+      <td>评论通知（12）</td>
+      <td><code>notify_worker</code> 缺 DB 连接保活、单条异常隔离、<code>SIGTERM</code> 优雅退出与 <code>active</code> 校验</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-08"><code>R-08</code></a></td>
+      <td><span class="sev p2">P2</span></td>
+      <td>评论通知（12）</td>
+      <td><code>inbox()</code> 读取消息与清零未读数非原子，极端并发下会误清刚到达的未读计数</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-09"><code>R-09</code></a></td>
+      <td><span class="sev p2">P2</span></td>
+      <td>索引重建（08/09）</td>
+      <td><code>rebuild_outboxes</code> 与 <code>recommend.rebuild_index</code> 只增不删，残留脏数据无法清除</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-10"><code>R-10</code></a></td>
+      <td><span class="sev p2">P2</span></td>
+      <td>信号同步</td>
+      <td>文章信号未走 <code>transaction.on_commit</code>；修改文章作者时未清理旧作者时间线</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-11"><code>R-11</code></a></td>
+      <td><span class="sev p2">P2</span></td>
+      <td>时间线 / 点赞</td>
+      <td><code>timeline.unpublish</code> 未分批执行 pipeline；<code>likes.remove_post</code> 使用 <code>SMEMBERS</code> + 单次大事务</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-12"><code>R-12</code></a></td>
+      <td><span class="sev p2">P2</span></td>
+      <td>签到（07）</td>
+      <td><code>full_week_count</code> 设了 60s TTL 却每次重算 <code>BITOP AND</code>；签到页单页 5 次 RTT 且 <code>month_count</code> 冗余</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-13"><code>R-13</code></a></td>
+      <td><span class="sev p3">P3</span></td>
+      <td>限流 / 锁（05/10）</td>
+      <td>滑动窗口 Lua 重复调用 <code>ZCARD</code> 且未防护 <code>limit &lt;= 0</code>；释放锁用 <code>eval</code> 未统一为 <code>register_script</code></td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-14"><code>R-14</code></a></td>
+      <td><span class="sev p3">P3</span></td>
+      <td>分层规范（05）</td>
+      <td><code>views.py</code> 直接调用 <code>cache.get_or_set</code> 缓存相似文章，轻微违背三层约定</td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+    <tr>
+      <td><a href="#r-15"><code>R-15</code></a></td>
+      <td><span class="sev p3">P3</span></td>
+      <td>文档与工程卫生</td>
+      <td>PRD/设计文档两处细节与实现小幅偏差；存在原书遗留未用视图 <code>PostListView</code> 和 <code>prompts/task.md</code></td>
+      <td><span class="st-todo">待修复</span></td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ====================================================================== -->
+<h2 id="bugs">一、明确 Bug 与功能缺陷（P0 / P1）</h2>
+
+<!-- R-01 -->
+<h3 id="r-01">R-01　未登录点击「点赞」，登录后跳转 405 Method Not Allowed</h3>
+<div class="issue-meta">
+  <span class="sev p0">P0</span>
+  <code>Chapter03/mysite/blog/templates/blog/post/detail.html:17-26</code>
+  <code>Chapter03/mysite/blog/views.py:267-279</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="html" data-file="Chapter03/mysite/blog/templates/blog/post/detail.html:17-26"><pre>  &lt;form class="inline-form like-form" action="{% url "blog:post_like" post.id %}" method="post"&gt;
+    {% csrf_token %}
+    {% if liked %}
+      &lt;input type="hidden" name="action" value="unlike"&gt;
+      &lt;input type="submit" value="&amp;#9829; Liked"&gt;
+    {% else %}
+      &lt;input type="hidden" name="action" value="like"&gt;
+      &lt;input type="submit" value="&amp;#9825; Like"&gt;
+    {% endif %}
+  &lt;/form&gt;</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py:267-279"><pre>@login_required
+@require_POST
+def post_like(request, post_id):
+    post = get_object_or_404(
+        Post,
+        id=post_id,
+        status=Post.Status.PUBLISHED
+    )
+    if request.POST.get('action') == 'unlike':
+        likes.unlike(request.user.id, post.id)
+    else:
+        likes.like(request.user.id, post.id)
+    return redirect(post)</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li>未登录状态下，<code>detail.html</code> 仍渲染了指向 <code>/blog/&lt;id&gt;/like/</code> 的 POST 表单。</li>
+    <li>用户点击后触发 <code>@login_required</code>，被重定向到 <code>/accounts/login/?next=/blog/&lt;id&gt;/like/</code>。</li>
+    <li>用户完成登录后，Django <code>LoginView</code> 通过 <strong>GET</strong> 请求跳转至 <code>next</code>，命中 <code>@require_POST</code>，直接返回 <strong>HTTP 405 Method Not Allowed</strong>，与第 6 章文档「登录后回到原来的位置」矛盾。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="html" data-file="Chapter03/mysite/blog/templates/blog/post/detail.html"><pre>  {% if user.is_authenticated %}
+    &lt;form class="inline-form like-form" action="{% url "blog:post_like" post.id %}" method="post"&gt;
+      {% csrf_token %}
+      {% if liked %}
+        &lt;input type="hidden" name="action" value="unlike"&gt;
+        &lt;input type="submit" value="&amp;#9829; Liked"&gt;
+      {% else %}
+        &lt;input type="hidden" name="action" value="like"&gt;
+        &lt;input type="submit" value="&amp;#9825; Like"&gt;
+      {% endif %}
+    &lt;/form&gt;
+  {% else %}
+    &lt;a class="like-login-link" href="{% url "login" %}?next={{ request.path }}"&gt;&amp;#9825; Like&lt;/a&gt;
+  {% endif %}</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py（可选兜底：兼容直接 GET 跳回）"><pre>@login_required
+def post_like(request, post_id):
+    post = get_object_or_404(
+        Post,
+        id=post_id,
+        status=Post.Status.PUBLISHED
+    )
+    if request.method == 'POST':
+        if request.POST.get('action') == 'unlike':
+            likes.unlike(request.user.id, post.id)
+        else:
+            likes.like(request.user.id, post.id)
+    return redirect(post)</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>未登录时将按钮改为指向 <code>login?next=&lt;当前文章页&gt;</code> 的链接，登录后直接回到文章详情页，不会跳到仅支持 POST 的接口。</li>
+    <li>视图侧将非 POST 请求安全 <code>redirect(post)</code>（不修改状态），即使外部直接带 <code>?next=/blog/&lt;id&gt;/like/</code> 跳回也不会出现 405 死胡同。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-02 -->
+<h3 id="r-02">R-02　详情缓存命中后每次仍查库 &amp; 列表页 N+1 SQL 查询</h3>
+<div class="issue-meta">
+  <span class="sev p1">P1</span>
+  <code>Chapter03/mysite/blog/services/cache.py:99-110</code>
+  <code>Chapter03/mysite/blog/views.py:36-41</code>
+  <code>Chapter03/mysite/blog/services/timeline.py:128-131</code>
+  <code>Chapter03/mysite/blog/services/likes.py:65-69</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/cache.py:99-110"><pre>def get_published_post(year, month, day, slug):
+    from ..models import Post
+
+    return get_or_load(
+        K.cache_post_detail(year, month, day, slug),
+        lambda: Post.published.filter(
+            slug=slug,
+            publish__year=year,
+            publish__month=month,
+            publish__day=day,
+        ).first(),
+    )</pre></div>
+<div class="code" data-lang="python" data-file="views.py:37 / timeline.py:129 / likes.py:68"><pre># views.py
+post_list = Post.published.all()
+
+# timeline.py
+posts = Post.published.in_bulk(ids)
+
+# likes.py
+posts = Post.published.in_bulk(ids)</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><code>get_published_post</code> 未调用 <code>.select_related('author')</code>，<code>Post</code> 对象被 pickle 进缓存后 <code>_state.fields_cache</code> 中不含 <code>author</code>。每次缓存命中渲染 <code>detail.html:10</code>（<code>post.author.username</code>）时，ORM 仍向数据库发起一次 <code>SELECT auth_user</code>。</li>
+    <li><code>post_list</code> 模板循环读取 <code>post.author</code> 和 <code>post.tags.all</code>，<code>timeline.html</code> 与 <code>likes.html</code> 循环读取 <code>post.author</code>，缺少关联预加载导致 N+1 查询。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/cache.py"><pre>def get_published_post(year, month, day, slug):
+    from ..models import Post
+
+    return get_or_load(
+        K.cache_post_detail(year, month, day, slug),
+        lambda: Post.published.select_related('author').filter(
+            slug=slug,
+            publish__year=year,
+            publish__month=month,
+            publish__day=day,
+        ).first(),
+    )</pre></div>
+<div class="code" data-lang="python" data-file="views.py / timeline.py / likes.py"><pre># views.py (post_list)
+post_list = Post.published.select_related('author').prefetch_related('tags')
+
+# timeline.py (get_timeline) &amp; likes.py (liked_posts)
+posts = Post.published.select_related('author').in_bulk(ids)</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li><code>select_related('author')</code> 在首次加载时通过 SQL JOIN 将 <code>User</code> 一并载入并随 <code>Post</code> 一起 pickle 进缓存，缓存命中后渲染作者信息为 0 次 SQL。</li>
+    <li>列表页、时间线、点赞列表消除 N+1 SQL，数据库查询次数从 O(N) 降为固定常数次。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-03 -->
+<h3 id="r-03">R-03　搜索联想前端存在异步竞态，快速输入时结果重复/错乱</h3>
+<div class="issue-meta">
+  <span class="sev p1">P1</span>
+  <code>Chapter03/mysite/blog/templates/blog/post/search.html:57-77</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="html" data-file="Chapter03/mysite/blog/templates/blog/post/search.html:57-77"><pre>  &lt;script&gt;
+    // Redis: ask the server for titles starting with what the user typed
+    const input = document.getElementById('id_query');
+    const box = document.getElementById('suggestions');
+    if (input &amp;&amp; box) {
+      input.addEventListener('input', async () =&gt; {
+        const q = input.value.trim();
+        box.innerHTML = '';
+        if (!q) return;
+        const res = await fetch('{% url "blog:search_suggest" %}?q=' + encodeURIComponent(q));
+        for (const item of await res.json()) {
+          const li = document.createElement('li');
+          const a = document.createElement('a');
+          a.href = item.url;
+          a.textContent = item.title;
+          li.appendChild(a);
+          box.appendChild(li);
+        }
+      });
+    }
+  &lt;/script&gt;</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li>第 64 行 <code>box.innerHTML = ''</code> 放在了 <code>await fetch(...)</code> 之前，而在拿到响应后直接 <code>box.appendChild(li)</code>。</li>
+    <li>没有防抖（debounce），也没有取消前序请求。快速输入 <code>r</code> → <code>re</code> 时，两个 <code>fetch</code> 并发执行，先后返回时会把两次结果都追加进 <code>box</code>，或让后返回的旧请求覆盖新结果。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="html" data-file="Chapter03/mysite/blog/templates/blog/post/search.html"><pre>  &lt;script&gt;
+    const input = document.getElementById('id_query');
+    const box = document.getElementById('suggestions');
+    if (input &amp;&amp; box) {
+      let controller = null;
+      let timer = null;
+      input.addEventListener('input', () =&gt; {
+        clearTimeout(timer);
+        if (controller) controller.abort();
+        const q = input.value.trim();
+        if (!q) {
+          box.innerHTML = '';
+          return;
+        }
+        timer = setTimeout(async () =&gt; {
+          controller = new AbortController();
+          try {
+            const res = await fetch(
+              '{% url "blog:search_suggest" %}?q=' + encodeURIComponent(q),
+              { signal: controller.signal }
+            );
+            const items = await res.json();
+            if (input.value.trim() !== q) return;
+            box.innerHTML = '';
+            for (const item of items) {
+              const li = document.createElement('li');
+              const a = document.createElement('a');
+              a.href = item.url;
+              a.textContent = item.title;
+              li.appendChild(a);
+              box.appendChild(li);
+            }
+          } catch (err) {
+            if (err.name !== 'AbortError') console.error(err);
+          }
+        }, 120);
+      });
+    }
+  &lt;/script&gt;</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>用 <code>AbortController</code> 在新输入到来时主动中止旧请求，避免乱序返回。</li>
+    <li>增加 120ms 防抖减少无意义的逐字请求，并在真正渲染 DOM 前再次校验 <code>input.value.trim() === q</code> 后才执行 <code>box.innerHTML = ''</code>，彻底杜绝重复追加。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-04 -->
+<h3 id="r-04">R-04　时间线游标参数传入 <code>nan</code> / <code>inf</code> 导致 500 错误</h3>
+<div class="issue-meta">
+  <span class="sev p1">P1</span>
+  <code>Chapter03/mysite/blog/views.py:351-358</code>
+  <code>Chapter03/mysite/blog/services/timeline.py:118-127</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py:351-358"><pre>@login_required
+def my_timeline(request):
+    before = request.GET.get('before')
+    try:
+        before = float(before) if before else None
+    except ValueError:
+        before = None
+    posts, next_before = timeline.get_timeline(request.user.id, before)</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/timeline.py:123-127"><pre>    # "(" 表示开区间：不包含 before 本身，避免上一页最后一条重复出现
+    max_score = f'({before}' if before is not None else '+inf'
+    pairs = get_redis().zrevrangebyscore(
+        K.timeline(user_id), max_score, '-inf', start=0, num=count, withscores=True
+    )</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li>Python 的 <code>float('nan')</code>、<code>float('inf')</code>、<code>float('-inf')</code> 均不会抛出 <code>ValueError</code>。</li>
+    <li>传入 <code>?before=nan</code> 时，<code>timeline.py</code> 会向 Redis 发送 <code>ZREVRANGEBYSCORE blog:timeline:1 (nan -inf ...</code>，Redis 直接报错 <code>ResponseError: min or max is not a float</code>，视图返回 500。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py"><pre>import math
+
+@login_required
+def my_timeline(request):
+    before = request.GET.get('before')
+    try:
+        before = float(before) if before else None
+    except ValueError:
+        before = None
+    if before is not None and not math.isfinite(before):
+        before = None
+    posts, next_before = timeline.get_timeline(request.user.id, before)</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>通过 <code>math.isfinite(before)</code> 过滤掉 <code>NaN</code>、<code>+inf</code>、<code>-inf</code> 等非有限浮点数，统一回退为第一页查询，消除 500 风险。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-05 -->
+<h3 id="r-05">R-05　默认邮件后端指向占位 Gmail SMTP，本地演示分享限流报错</h3>
+<div class="issue-meta">
+  <span class="sev p1">P1</span>
+  <code>Chapter03/mysite/mysite/settings.py:134-141</code>
+  <code>Chapter03/docker-compose.yml:5-7</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/mysite/settings.py:134-141"><pre># Email server configuration
+# EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+EMAIL_HOST = 'smtp.gmail.com'
+EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
+EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='webmaster@localhost')</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li>第 135 行 <code>console.EmailBackend</code> 被注释掉了，而 <code>docker-compose.yml</code> 中 <code>EMAIL_HOST_USER</code> 和 <code>EMAIL_HOST_PASSWORD</code> 均为占位符（<code>your_account@gmail.com</code> / <code>xxxxxxxxxxxx</code>）。</li>
+    <li>读者按第 10 章教程提交「分享邮件」表单体验固定窗口限流时，<code>send_mail()</code> 会因真实连接 Gmail SMTP 失败直接报 500。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/mysite/settings.py"><pre># Email server configuration
+EMAIL_BACKEND = config(
+    'EMAIL_BACKEND',
+    default='django.core.mail.backends.console.EmailBackend',
+)
+EMAIL_HOST = 'smtp.gmail.com'
+EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
+EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='webmaster@localhost')</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>默认使用 <code>console.EmailBackend</code>，本地开箱即用，分享邮件内容直接打印在容器日志中，同时保留通过环境变量 <code>EMAIL_BACKEND</code> 切换到真实 SMTP 的灵活性。</li>
+  </ul>
+</div>
+
+<!-- ====================================================================== -->
+<h2 id="consistency">二、一致性、并发与健壮性隐患（P2）</h2>
+
+<!-- R-06 -->
+<h3 id="r-06">R-06　推荐系统的 <code>record_read</code> 未与防刷联动</h3>
+<div class="issue-meta">
+  <span class="sev p2">P2</span>
+  <code>Chapter03/mysite/blog/views.py:73-80</code>
+  <code>Chapter03/mysite/blog/services/recommend.py:59-72</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py:73-80"><pre>    # Redis: count this view (deduplicated per visitor)
+    visitor_id = get_visitor_id(request)
+    if pageviews.record_view(post, visitor_id):
+        # Redis: only counted views raise the post in the rankings
+        ranking.record_view(post.id)
+    # Redis: update the visitor's interest profile for recommendations
+    recommend.record_read(visitor_id, post.id)</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/recommend.py:59-72"><pre>def record_read(visitor_id, post_id):
+    """记录一次阅读：更新兴趣画像和已读集合，并让旧的推荐结果失效。"""
+    r = get_redis()
+    tags = r.smembers(K.post_tags(post_id))   # 直接从 Redis 取标签，不查数据库
+    interests = K.visitor_interests(visitor_id)
+    read = K.visitor_read(visitor_id)
+    pipe = r.pipeline()
+    for slug in tags:
+        pipe.zincrby(interests, 1, slug)
+    pipe.sadd(read, post_id)
+    pipe.expire(interests, PROFILE_TTL)
+    pipe.expire(read, PROFILE_TTL)
+    pipe.delete(K.recommend_result(visitor_id))
+    pipe.execute()</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><code>recommend.record_read</code> 位于 <code>if pageviews.record_view(...):</code> 之外，同一访客连续刷新（F5）同一篇文章 10 次，会让该文章的标签兴趣分暴涨 +10，扭曲用户画像。</li>
+    <li>每次刷新都执行 <code>pipe.delete(K.recommend_result(visitor_id))</code>，导致 60 秒的推荐结果缓存失去意义，反复触发 <code>ZUNIONSTORE + ZDIFFSTORE</code> 重算。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py"><pre>    # Redis: count this view (deduplicated per visitor)
+    visitor_id = get_visitor_id(request)
+    if pageviews.record_view(post, visitor_id):
+        # Redis: only counted views raise the post in the rankings and profile
+        ranking.record_view(post.id)
+        recommend.record_read(visitor_id, post.id)</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>将 <code>recommend.record_read</code> 移入 <code>if pageviews.record_view(post, visitor_id):</code> 内部，复用 30 分钟防刷窗口：既保留「过一段时间重读同一篇可再次加权」（兼容现有 <code>test_recommend.py</code> 语义），又防止短时间刷新污染画像与击穿推荐缓存。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-07 -->
+<h3 id="r-07">R-07　<code>notify_worker</code> 常驻进程的稳定性隐患</h3>
+<div class="issue-meta">
+  <span class="sev p2">P2</span>
+  <code>Chapter03/mysite/blog/management/commands/notify_worker.py:20-31</code>
+  <code>Chapter03/mysite/blog/services/notifications.py:46-89</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/management/commands/notify_worker.py:20-31"><pre>    def handle(self, *args, consumer, once, **options):
+        notifications.ensure_group()
+        self.stdout.write(f'notify_worker started as "{consumer}"')
+        try:
+            while True:
+                handled = notifications.process_batch(consumer)
+                if handled:
+                    self.stdout.write(f'handled {handled} event(s)')
+                if once:
+                    break
+        except KeyboardInterrupt:
+            self.stdout.write('bye')</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/notifications.py:46-55, 84-89"><pre>def handle_event(fields):
+    """处理一条评论事件：给文章作者发一条站内信。"""
+    comment = (
+        Comment.objects.select_related('post')
+        .filter(id=int(fields['comment_id']))
+        .first()
+    )
+    if comment is None:
+        return False   # 评论已经被删除，直接丢弃
+...
+    for message_id, fields in messages:
+        if fields:
+            handle_event(fields)
+        # 3. 处理完才 ACK；ACK 之前崩溃的话，消息还在待处理列表（PEL）中，会被重新处理
+        r.xack(stream, GROUP, message_id)
+    return len(messages)</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><strong>数据库连接过期</strong>：管理命令长循环中未调用 <code>django.db.close_old_connections()</code>，PostgreSQL 空闲断连或重启后会抛 <code>InterfaceError/OperationalError</code>。</li>
+    <li><strong>无单条消息异常隔离</strong>：<code>for message_id, fields in messages:</code> 中只要第 1 条消息抛异常，本批剩余消息不会被处理，且整个 worker 进程直接崩溃退出。</li>
+    <li><strong>未处理 <code>SIGTERM</code></strong>：Docker 停机时发送 <code>SIGTERM</code>，仅捕获 <code>KeyboardInterrupt</code> 无法优雅停止。</li>
+    <li><strong>未过滤未激活评论</strong>：<code>handle_event</code> 没有加 <code>active=True</code>，若评论在消费前被后台设为隐藏仍会发送通知。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/management/commands/notify_worker.py"><pre>import os
+import signal
+import socket
+
+from django.core.management.base import BaseCommand
+from django.db import close_old_connections
+
+from blog.services import notifications
+
+
+class Command(BaseCommand):
+    ...
+    def handle(self, *args, consumer, once, **options):
+        stopping = False
+
+        def _stop(signum, frame):
+            nonlocal stopping
+            stopping = True
+
+        signal.signal(signal.SIGTERM, _stop)
+        signal.signal(signal.SIGINT, _stop)
+
+        notifications.ensure_group()
+        self.stdout.write(f'notify_worker started as "{consumer}"')
+        while not stopping:
+            close_old_connections()
+            handled = notifications.process_batch(consumer)
+            if handled:
+                self.stdout.write(f'handled {handled} event(s)')
+            if once:
+                break
+        self.stdout.write('bye')</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/notifications.py"><pre>import logging
+logger = logging.getLogger(__name__)
+
+def handle_event(fields):
+    comment = (
+        Comment.objects.select_related('post')
+        .filter(id=int(fields['comment_id']), active=True)
+        .first()
+    )
+    if comment is None:
+        return False
+    ...
+
+def process_batch(consumer, count=10, block_ms=5000):
+    ...
+    processed = 0
+    for message_id, fields in messages:
+        try:
+            if fields:
+                handle_event(fields)
+            r.xack(stream, GROUP, message_id)
+            processed += 1
+        except Exception:
+            # 留在 PEL 中，等待 XAUTOCLAIM 重试，同时不阻断本批其他消息
+            logger.exception('failed to handle stream message %s', message_id)
+    return processed</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>每轮循环前调用 <code>close_old_connections()</code>，确保 PostgreSQL 连接健康。</li>
+    <li>注册 <code>SIGTERM</code> / <code>SIGINT</code> 处理器，保证当前批次处理并 ACK 完再退出，不会中途截断消息。</li>
+    <li>单条消息异常被隔离并记录日志，不 ACK（保留在 PEL 供重试）且不影响同一批后续消息。</li>
+    <li><code>handle_event</code> 补充 <code>active=True</code>，防止隐藏评论发通知。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-08 -->
+<h3 id="r-08">R-08　<code>notifications.inbox()</code> 读取与未读清零非原子</h3>
+<div class="issue-meta">
+  <span class="sev p2">P2</span>
+  <code>Chapter03/mysite/blog/services/notifications.py:110-115</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/notifications.py:110-115"><pre>def inbox(user_id, mark_read=True):
+    r = get_redis()
+    messages = [json.loads(m) for m in r.lrange(K.user_inbox(user_id), 0, -1)]
+    if mark_read:
+        r.set(K.user_unread(user_id), 0)
+    return messages</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><code>lrange</code> 和 <code>set(..., 0)</code> 分成了两次独立的 Redis 请求。</li>
+    <li>若在 <code>lrange</code> 返回之后、<code>set 0</code> 执行之前，worker 刚好投递了一条新通知（<code>LPUSH inbox</code> + <code>INCR unread</code>），用户页面上并未看到这条新通知，但未读红点却被随后的 <code>SET 0</code> 清零了。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/notifications.py"><pre>def inbox(user_id, mark_read=True):
+    r = get_redis()
+    if mark_read:
+        pipe = r.pipeline()
+        pipe.lrange(K.user_inbox(user_id), 0, -1)
+        pipe.set(K.user_unread(user_id), 0)
+        raw, _ = pipe.execute()
+    else:
+        raw = r.lrange(K.user_inbox(user_id), 0, -1)
+    return [json.loads(m) for m in raw]</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>将 <code>LRANGE</code> 和 <code>SET unread 0</code> 放进同一个 <code>MULTI/EXEC</code> 事务管道中原子执行，确保两者之间不会插入 worker 的写操作，同时减少 1 次网络往返。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-09 -->
+<h3 id="r-09">R-09　<code>rebuild_redis_index</code> 未清理残留的旧索引数据</h3>
+<div class="issue-meta">
+  <span class="sev p2">P2</span>
+  <code>Chapter03/mysite/blog/services/timeline.py:134-140</code>
+  <code>Chapter03/mysite/blog/services/recommend.py:53-55</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/timeline.py:134-140"><pre>def rebuild_outboxes():
+    """从数据库重建所有作者的发件箱（Redis 数据丢失或首次上线时使用）。"""
+    r = get_redis()
+    pipe = r.pipeline(transaction=False)
+    for post in Post.published.only('id', 'author_id', 'publish'):
+        pipe.zadd(K.user_posts(post.author_id), {post.id: post.publish.timestamp()})
+    pipe.execute()</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/recommend.py:53-55"><pre>def rebuild_index():
+    for post in Post.published.prefetch_related('tags'):
+        _sync_index(post.id, {tag.slug for tag in post.tags.all()})</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li>两处重建函数都只遍历当前 <code>Post.published</code> 追加或同步，<strong>没有清理已经不在已发布集合中的旧 Key / 旧成员</strong>（对比 <code>search.rebuild_suggest_index()</code> 正确地先 <code>DEL</code> 再写）。</li>
+    <li>一旦数据库里曾通过 <code>QuerySet.update()</code> / <code>delete()</code> 或直接 SQL 修改导致信号未触发，Redis 里残留的已下线/已删除文章即使用 <code>rebuild_redis_index</code> 也清不掉。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/timeline.py"><pre>def rebuild_outboxes():
+    """从数据库全量重建所有作者的发件箱，同时清理已失效的旧条目。"""
+    r = get_redis()
+    old_keys = list(r.scan_iter(match=K._k('user', '*', 'posts')))
+    pipe = r.pipeline(transaction=False)
+    if old_keys:
+        pipe.delete(*old_keys)
+    for post in Post.published.only('id', 'author_id', 'publish'):
+        pipe.zadd(K.user_posts(post.author_id), {post.id: post.publish.timestamp()})
+    pipe.execute()</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/recommend.py"><pre>def rebuild_index():
+    """全量重建标签正排与倒排索引，清除残留的已下线/已删除文章。"""
+    r = get_redis()
+    old_keys = (
+        list(r.scan_iter(match=K._k('tag', '*', 'posts')))
+        + list(r.scan_iter(match=K._k('post', '*', 'tags')))
+    )
+    pipe = r.pipeline(transaction=False)
+    if old_keys:
+        pipe.delete(*old_keys)
+    for post in Post.published.prefetch_related('tags'):
+        tags = [tag.slug for tag in post.tags.all()]
+        if not tags:
+            continue
+        pipe.sadd(K.post_tags(post.id), *tags)
+        for slug in tags:
+            pipe.sadd(K.tag_posts(slug), post.id)
+    pipe.execute()</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>先用 <code>SCAN</code> 找出对应模式的旧索引 Key 并删除，再用 pipeline 一次性重建，保证重建结果与数据库 100% 一致且大幅减少 <code>recommend.rebuild_index</code> 的网络往返次数。</li>
+    <li>（进阶优化：生产环境若需零空窗重建，可先写临时 Key 再 <code>RENAME</code> 原子切换。）</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-10 -->
+<h3 id="r-10">R-10　<code>signals.py</code> 事务时机不统一 &amp; 漏处理文章作者变更</h3>
+<div class="issue-meta">
+  <span class="sev p2">P2</span>
+  <code>Chapter03/mysite/blog/signals.py:19-40</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/signals.py:19-40"><pre>@receiver(post_save, sender=Post)
+def post_saved(sender, instance, **kwargs):
+    # step-05 删除缓存（而不是更新缓存），下次读取时自然会重新加载
+    cache_service.invalidate_post(instance)
+    if getattr(instance, '_old', None) is not None:
+        cache_service.invalidate_post(instance._old)
+    cache_service.invalidate_sidebar()
+
+    # step-09 更新标签倒排索引（下线的文章会被移出）
+    recommend.index_post(instance)
+    # step-11 更新标题联想索引（标题可能改过，旧的要删掉）
+    search.index_title(instance, getattr(instance, '_old', None))
+
+    if instance.status == Post.Status.PUBLISHED:
+        # step-08 推送到粉丝的时间线
+        timeline.publish(instance)
+    else:
+        # step-04 下线的文章从排行榜移除
+        ranking.remove_post(instance.id)
+        # step-08 从时间线移除
+        timeline.unpublish(instance)</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><strong>作者变更遗漏</strong>：<code>pre_save</code> 已经保存了 <code>instance._old</code>，但当文章在 Admin 中更换了作者（<code>old.author_id != instance.author_id</code>）时，<code>post_saved</code> 只推送给新作者的粉丝，旧作者的发件箱 <code>blog:user:{old_author}:posts</code> 及旧粉丝时间线中会永久残留这篇文章。</li>
+    <li><strong>事务回滚脏写</strong>：对比 <code>comment_created</code> 使用了 <code>transaction.on_commit</code>，<code>post_saved</code> / <code>post_deleted</code> 直接写 Redis，若数据库事务回滚会产生脏索引与脏时间线。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/signals.py"><pre>@receiver(post_save, sender=Post)
+def post_saved(sender, instance, **kwargs):
+    old = getattr(instance, '_old', None)
+
+    def _sync():
+        cache_service.invalidate_post(instance)
+        if old is not None:
+            cache_service.invalidate_post(old)
+            if old.author_id != instance.author_id:
+                timeline.unpublish(old)
+        cache_service.invalidate_sidebar()
+
+        recommend.index_post(instance)
+        search.index_title(instance, old)
+
+        if instance.status == Post.Status.PUBLISHED:
+            timeline.publish(instance)
+        else:
+            ranking.remove_post(instance.id)
+            timeline.unpublish(instance)
+
+    transaction.on_commit(_sync)</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>检测到 <code>old.author_id != instance.author_id</code> 时，先调用 <code>timeline.unpublish(old)</code> 清理旧作者发件箱及旧粉丝时间线。</li>
+    <li>统一用 <code>transaction.on_commit</code> 推迟到数据库提交后再同步 Redis（注：若改动此项，依赖信号立即生效的 <code>TestCase</code> 测试用例需配合 <code>captureOnCommitCallbacks(execute=True)</code>，或仅在需要事务安全的写路径中采用）。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-11 -->
+<h3 id="r-11">R-11　大集合删除未分批或使用 <code>SMEMBERS</code></h3>
+<div class="issue-meta">
+  <span class="sev p2">P2</span>
+  <code>Chapter03/mysite/blog/services/timeline.py:108-115</code>
+  <code>Chapter03/mysite/blog/services/likes.py:72-80</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/timeline.py:108-115"><pre>def unpublish(post):
+    """文章下线或删除：从发件箱和所有粉丝的收件箱中移除。"""
+    r = get_redis()
+    r.zrem(K.user_posts(post.author_id), post.id)
+    pipe = r.pipeline(transaction=False)
+    for follower_id in r.sscan_iter(K.user_followers(post.author_id), count=FANOUT_BATCH):
+        pipe.zrem(K.timeline(follower_id), post.id)
+    pipe.execute()</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/likes.py:72-80"><pre>def remove_post(post_id):
+    """文章删除时，把它从所有点赞用户的列表里移除。"""
+    r = get_redis()
+    user_ids = r.smembers(K.post_likers(post_id))
+    pipe = r.pipeline()
+    for user_id in user_ids:
+        pipe.zrem(K.user_likes(user_id), post_id)
+    pipe.delete(K.post_likers(post_id))
+    pipe.execute()</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><code>timeline.unpublish</code> 虽然用了 <code>sscan_iter</code>，但循环内漏掉了每 <code>FANOUT_BATCH</code> 批执行一次 <code>pipe.execute()</code>（而上方 <code>timeline.publish</code> 有），粉丝多时会把几十万条 <code>ZREM</code> 攒在内存里一次发出。</li>
+    <li><code>likes.remove_post</code> 直接调用 <code>r.smembers()</code> 一次性拉全量点赞用户，且把全部 <code>ZREM</code> 塞进单个 <code>MULTI/EXEC</code> 事务，爆款文章删除时会阻塞 Redis，违背第 8 章文档强调的「避免 <code>SMEMBERS</code>」规范。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/timeline.py"><pre>def unpublish(post):
+    """文章下线或删除：从发件箱和所有粉丝的收件箱中移除。"""
+    r = get_redis()
+    r.zrem(K.user_posts(post.author_id), post.id)
+    pipe = r.pipeline(transaction=False)
+    for i, follower_id in enumerate(
+        r.sscan_iter(K.user_followers(post.author_id), count=FANOUT_BATCH), 1
+    ):
+        pipe.zrem(K.timeline(follower_id), post.id)
+        if i % FANOUT_BATCH == 0:
+            pipe.execute()
+    pipe.execute()</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/likes.py"><pre>REMOVE_BATCH = 1000
+
+def remove_post(post_id):
+    """文章删除时，分批把它从所有点赞用户的列表里移除。"""
+    r = get_redis()
+    likers_key = K.post_likers(post_id)
+    pipe = r.pipeline(transaction=False)
+    for i, user_id in enumerate(r.sscan_iter(likers_key, count=REMOVE_BATCH), 1):
+        pipe.zrem(K.user_likes(user_id), post_id)
+        if i % REMOVE_BATCH == 0:
+            pipe.execute()
+    pipe.delete(likers_key)
+    pipe.execute()</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>两处均统一采用 <code>sscan_iter</code> + 非事务 pipeline 分批 <code>execute()</code>，既控制客户端内存峰值，又避免单次大事务长时间独占 Redis 主线程。</li>
+  </ul>
+</div>
+
+<!-- ====================================================================== -->
+<h2 id="perf">三、性能与代码细节（P2 / P3）</h2>
+
+<!-- R-12 -->
+<h3 id="r-12">R-12　<code>checkin.full_week_count</code> 未复用 60s 缓存 &amp; 签到页冗余 RTT</h3>
+<div class="issue-meta">
+  <span class="sev p2">P2</span>
+  <code>Chapter03/mysite/blog/services/checkin.py:126-136</code>
+  <code>Chapter03/mysite/blog/views.py:303-318</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/checkin.py:126-136"><pre>def full_week_count(day=None):
+    """截止 day 连续 7 天每天都签到的人数：7 个日 Bitmap 按位与。"""
+    day = day or timezone.localdate()
+    r = get_redis()
+    dest = K.checkin_full_week(day)
+    days = [K.checkin_daily(day - timedelta(days=i)) for i in range(7)]
+    pipe = r.pipeline()
+    pipe.bitop('AND', dest, *days)
+    pipe.expire(dest, 60)
+    pipe.bitcount(dest)
+    return pipe.execute()[-1]</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py:303-318"><pre>    today = timezone.localdate()
+    days = checkin.month_calendar(user_id, today)
+    first_weekday = calendar.monthrange(today.year, today.month)[0]
+    return render(
+        request,
+        'blog/checkin.html',
+        {
+            'today': today,
+            'days': [(i, checked) for i, checked in enumerate(days, 1)],
+            'blanks': range(first_weekday),
+            'stats': checkin.get_stats(user_id, today),
+            'month_count': checkin.month_count(user_id, today),
+            'checked_in_today_total': checkin.checked_in_count(today),
+            'full_week_total': checkin.full_week_count(today),
+        },
+    )</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><code>full_week_count</code> 给结果 Key 设了 60 秒 TTL，但每次调用都没有检查 <code>r.exists(dest)</code>，每次请求都会重跑 7 天 <code>BITOP AND</code> 覆盖旧值（与第 4 章 <code>ranking._weekly_key</code> 的缓存写法不一致）。</li>
+    <li><code>daily_checkin</code> 视图里，<code>days</code> 已经把本月 31 天的布尔列表读出来了，下面又额外发一次 <code>checkin.month_count()</code>（<code>BITCOUNT</code>），属于多余的网络往返。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/checkin.py"><pre>def full_week_count(day=None):
+    """截止 day 连续 7 天每天都签到的人数：7 个日 Bitmap 按位与，结果缓存 60 秒。"""
+    day = day or timezone.localdate()
+    r = get_redis()
+    dest = K.checkin_full_week(day)
+    if not r.exists(dest):
+        days = [K.checkin_daily(day - timedelta(days=i)) for i in range(7)]
+        pipe = r.pipeline()
+        pipe.bitop('AND', dest, *days)
+        pipe.expire(dest, 60)
+        pipe.bitcount(dest)
+        return pipe.execute()[-1]
+    return r.bitcount(dest)</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py"><pre>            'month_count': sum(days),   # 直接复用 month_calendar 结果，省 1 次 BITCOUNT RTT</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li><code>full_week_count</code> 命中缓存时只执行 <code>BITCOUNT</code>，避免高并发访问签到页时反复做 7 个大 Bitmap 的按位与运算（注：若希望用户刚签完第 7 天立刻看到全勤数 +1，可在 <code>check_in</code> 成功时顺手 <code>delete(K.checkin_full_week(day))</code>）。</li>
+    <li><code>views.py</code> 直接用 <code>sum(days)</code> 代替冗余的 <code>checkin.month_count()</code>，减少 1 次 Redis RTT。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-13 -->
+<h3 id="r-13">R-13　Lua 脚本细节与调用方式可进一步统一</h3>
+<div class="issue-meta">
+  <span class="sev p3">P3</span>
+  <code>Chapter03/mysite/blog/services/ratelimit.py:28-43</code>
+  <code>Chapter03/mysite/blog/services/cache.py:49-50</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="lua" data-file="Chapter03/mysite/blog/services/ratelimit.py:28-43（SLIDING_WINDOW_SCRIPT）"><pre>local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+-- 1. 删掉已经滑出窗口的请求记录
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+-- 2. 窗口内还有名额：记下这次请求
+if redis.call('ZCARD', KEYS[1]) &lt; limit then
+    redis.call('ZADD', KEYS[1], now, ARGV[4])
+    redis.call('PEXPIRE', KEYS[1], window)
+    return {1, limit - redis.call('ZCARD', KEYS[1]), 0}
+end
+-- 3. 没有名额：最早的那条记录滑出窗口后才能再请求
+local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+return {0, 0, tonumber(oldest[2]) + window - now}</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/cache.py:49-50"><pre>    def release(self):
+        return get_redis().eval(RELEASE_LOCK_SCRIPT, 1, self.key, self.token) == 1</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><code>SLIDING_WINDOW_SCRIPT</code> 在允许分支里调用了两次 <code>ZCARD</code>。</li>
+    <li>若调用方误传 <code>limit &lt;= 0</code>，<code>oldest</code> 为空表 <code>{}</code>，<code>tonumber(oldest[2])</code> 返回 <code>nil</code>，执行 <code>nil + window</code> 会抛出 Lua 运行时异常。</li>
+    <li><code>cache.py</code> 每次释放锁都用 <code>eval()</code> 发送脚本文本，而 <code>ratelimit.py</code> 使用了 <code>register_script()</code>（优先 <code>EVALSHA</code>），两处风格不统一。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="lua" data-file="Chapter03/mysite/blog/services/ratelimit.py（SLIDING_WINDOW_SCRIPT）"><pre>local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+if limit &lt;= 0 then
+    return {0, 0, window}
+end
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+local count = redis.call('ZCARD', KEYS[1])
+if count &lt; limit then
+    redis.call('ZADD', KEYS[1], now, ARGV[4])
+    redis.call('PEXPIRE', KEYS[1], window)
+    return {1, limit - count - 1, 0}
+end
+local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+local retry_ms = oldest[2] and (tonumber(oldest[2]) + window - now) or window
+return {0, 0, retry_ms}</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/cache.py"><pre>    def release(self):
+        script = get_redis().register_script(RELEASE_LOCK_SCRIPT)
+        return script(keys=[self.key], args=[self.token]) == 1</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>用局部变量 <code>count</code> 避免二次 <code>ZCARD</code>；为 <code>limit &lt;= 0</code> 与空 <code>oldest</code> 补上防御兜底，避免 Lua <code>nil</code> 算术异常。</li>
+    <li><code>RedisLock.release</code> 统一改为 <code>register_script</code>（<code>EVALSHA</code>），减少网络带宽传输并与第 10 章保持一致。</li>
+  </ul>
+</div>
+
+<hr class="issue-sep">
+
+<!-- R-14 -->
+<h3 id="r-14">R-14　表现层轻度越界：视图直接操作缓存 API</h3>
+<div class="issue-meta">
+  <span class="sev p3">P3</span>
+  <code>Chapter03/mysite/blog/views.py:7, 18, 86-91</code>
+</div>
+
+<h4>当前代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py:86-91"><pre>    # List of similar posts (cached for 10 minutes)
+    similar_posts = cache.get_or_set(
+        redis_keys.cache_post_similar(post.id),
+        lambda: list(_similar_posts(post)),
+        cache_service.jitter(600),
+    )</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li>系统设计文档图 B-2 约定「<code>views</code> 只管 HTTP 与模板，不直接操作 Redis / 缓存细节」。文章详情和侧边栏都已封装在 <code>services/cache.py</code> 中，唯独相似文章在 <code>views.py</code> 里直接导入并调用了 <code>django.core.cache</code> 和 <code>redis_keys</code>。</li>
+  </ul>
+</div>
+
+<h4>建议代码</h4>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/services/cache.py"><pre>def get_similar_posts(post, loader, timeout=600):
+    return cache.get_or_set(
+        K.cache_post_similar(post.id),
+        lambda: list(loader(post)),
+        jitter(timeout),
+    )</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py"><pre>    # List of similar posts (cached for 10 minutes)
+    similar_posts = cache_service.get_similar_posts(post, _similar_posts)</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>移除 <code>views.py</code> 对 <code>django.core.cache</code> 和 <code>redis_keys</code> 的直接依赖，所有缓存逻辑统一收口在 <code>services/cache.py</code>，严格遵守三层架构。</li>
+  </ul>
+</div>
+
+<!-- ====================================================================== -->
+<h2 id="docs">四、文档偏差与工程卫生（P3）</h2>
+
+<!-- R-15 -->
+<h3 id="r-15">R-15　文档表述小偏差与原书遗留文件清理</h3>
+<div class="issue-meta">
+  <span class="sev p3">P3</span>
+  <code>docs/01-prd.html:229</code>
+  <code>docs/02-design.html:192</code>
+  <code>Chapter03/mysite/blog/views.py:122-130</code>
+  <code>Chapter03/prompts/task.md</code>
+</div>
+
+<h4>当前代码 / 文档片段</h4>
+<div class="code" data-lang="html" data-file="docs/01-prd.html:229 &amp; docs/02-design.html:192"><pre>&lt;!-- docs/01-prd.html:229 --&gt;
+&lt;li&gt;AC1 文章详情页可以关注或取消关注作者，展示作者的粉丝数。&lt;/li&gt;
+
+&lt;!-- docs/02-design.html:192 --&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;cache:1:post:detail:…&lt;/code&gt; 等&lt;/td&gt;&lt;td&gt;&lt;span class="rt string"&gt;STRING&lt;/span&gt;&lt;/td&gt;&lt;td&gt;5~10 分钟 ± 抖动&lt;/td&gt;&lt;td&gt;05&lt;/td&gt;&lt;td&gt;Django 缓存（db1）&lt;/td&gt;&lt;/tr&gt;</pre></div>
+<div class="code" data-lang="python" data-file="Chapter03/mysite/blog/views.py:122-130（未使用的旧视图）"><pre>class PostListView(ListView):
+    """
+    Alternative post list view
+    """
+
+    queryset = Post.published.all()
+    context_object_name = 'posts'
+    paginate_by = 3
+    template_name = 'blog/post/list.html'</pre></div>
+
+<div class="box warn">
+  <div class="t">&#9888; 问题点</div>
+  <ul>
+    <li><strong>PRD F6 AC1 偏差</strong>：实际实现把「关注/取消关注按钮」和「粉丝数」做在了作者页 <code>/blog/author/&lt;username&gt;/</code>，文章详情页只有跳转至作者页的链接。</li>
+    <li><strong>设计文档措辞</strong>：<code>cache.jitter()</code> 实现为 <code>timeout * (1 + random.uniform(0, 0.2))</code>，是单向正抖动（<code>+0% ~ +20%</code>），而非 <code>± 抖动</code>。</li>
+    <li><strong>遗留死代码/文件</strong>：<code>PostListView</code> 已在 <code>urls.py</code> 中被注释掉且不支持浏览量与点赞展示；<code>Chapter03/prompts/task.md</code> 是原书仓库遗留的 Sitemap 提示文件，与 Redis 教程无关。</li>
+  </ul>
+</div>
+
+<h4>建议修改</h4>
+<div class="code" data-lang="html" data-file="docs/01-prd.html &amp; docs/02-design.html"><pre>&lt;!-- docs/01-prd.html --&gt;
+&lt;li&gt;AC1 从文章详情页可进入作者主页，在作者主页关注或取消关注作者，并展示作者的粉丝数。&lt;/li&gt;
+
+&lt;!-- docs/02-design.html --&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;cache:1:post:detail:…&lt;/code&gt; 等&lt;/td&gt;&lt;td&gt;&lt;span class="rt string"&gt;STRING&lt;/span&gt;&lt;/td&gt;&lt;td&gt;5~10 分钟 + 0~20% 抖动&lt;/td&gt;&lt;td&gt;05&lt;/td&gt;&lt;td&gt;Django 缓存（db1）&lt;/td&gt;&lt;/tr&gt;</pre></div>
+
+<div class="box tip">
+  <div class="t">&#10003; 修复点说明</div>
+  <ul>
+    <li>让 PRD、系统设计文档与代码实现逐字对齐；清理或归档未使用的 <code>PostListView</code> 与 <code>Chapter03/prompts/task.md</code>，保持仓库整洁。</li>
+  </ul>
+</div>
+
+<!-- ====================================================================== -->
+<h2 id="plan">建议修复顺序</h2>
+<ol class="steps">
+  <li><strong>第一批（P0/P1 核心修复）</strong>：优先解决 <code>R-01</code> ~ <code>R-05</code>，直接修复用户可见 Bug 与本地演示阻塞点，并补充对应自动化测试。</li>
+  <li><strong>第二批（P2 工程健壮性）</strong>：依次处理 <code>R-06</code> ~ <code>R-12</code>，重点加固 <code>notify_worker</code>、<code>inbox()</code> 原子性、<code>recommend.record_read</code> 防刷联动与 <code>rebuild_redis_index</code> 脏数据清理。</li>
+  <li><strong>第三批（P3 规范与文档收尾）</strong>：收口 <code>R-13</code> ~ <code>R-15</code>，修改完成后执行 <code>python3 docs/tools/sync_code.py</code> 同步文档中的源码片段并全量回归 <code>python manage.py test blog</code>。</li>
+</ol>
+
+<nav class="pager">
+  <a class="prev" href="index.html"><span>&larr; 返回</span>课程首页</a>
+  <a class="next" href="02-design.html"><span>对照阅读 &rarr;</span>系统设计文档</a>
+</nav>
+
+</main>
+</div>
+<script src="assets/site.js"></script>
+</body>
+</html>
